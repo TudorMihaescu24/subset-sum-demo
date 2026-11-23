@@ -3,7 +3,7 @@ from tkinter import ttk
 
 from algorithm import SubsetSum
 from util.theme import FONT, WINDOW_BG, TEXT_COLOR
-from util.theme import CURRENT_COLOR, TRUE_COLOR, EMPTY_COLOR
+from util.theme import CURRENT_COLOR, TRUE_COLOR, EMPTY_COLOR, SOLUTION_COLOR
 from util.theme import CELL_SIZE, CELL_PITCH, LEFT_MARGIN, TOP_MARGIN
 
 SOURCE_COLOR = "#5B8DEF"
@@ -20,9 +20,13 @@ class AlgWindow:
 
         self.solver = SubsetSum(S, T)
         self.history = list(self.solver.steps())
+        self.fill_steps = len(self.history)
+        self.last = self.fill_steps + 1
+        self.solution = self.solver.solution_path()
         self.position = 0
         self.after_id = None
         self.cells = {}
+        self.row_labels = {}
 
         self.window = self.create_screen()
 
@@ -47,7 +51,7 @@ class AlgWindow:
         self.timeline = ttk.Scale(
             frame,
             from_=0,
-            to=len(self.history),
+            to=self.last,
             orient="horizontal",
             command=self.on_timeline_move,
         )
@@ -111,7 +115,9 @@ class AlgWindow:
         for i in range(self.N + 1):
             _, y = self.cell_origin(i, 0)
             text = "-" if i == 0 else str(self.S[i - 1])
-            self.draw_text(LEFT_MARGIN - 8, y + CELL_SIZE / 2, text, "e")
+            self.row_labels[i] = self.draw_text(
+                LEFT_MARGIN - 8, y + CELL_SIZE / 2, text, "e"
+            )
 
     def draw_text(self, x, y, text, anchor="center"):
         return self.canvas.create_text(
@@ -149,13 +155,33 @@ class AlgWindow:
         if self.position == 0:
             return
 
+        if self.position == self.last:
+            self.show_solution(False)
+            return
+
         i, j, _, leave, take = self.history[self.position - 1]
         for cell in ((i, j), leave, take):
             if cell:
                 self.update_cell(cell, color=self.color_for(cell))
 
+    def show_solution(self, visible):
+        if self.solution is None:
+            return
+
+        path, taken = self.solution
+        for cell in path:
+            color = SOLUTION_COLOR if visible else self.color_for(cell)
+            self.update_cell(cell, color=color)
+        for i in taken:
+            color = SOLUTION_COLOR if visible else TEXT_COLOR
+            self.canvas.itemconfigure(self.row_labels[i], fill=color)
+
     def highlight(self):
-        if self.position == 0 or self.position == len(self.history):
+        if self.position == 0:
+            return
+
+        if self.position == self.last:
+            self.show_solution(True)
             return
 
         i, j, _, leave, take = self.history[self.position - 1]
@@ -167,13 +193,16 @@ class AlgWindow:
     # Timeline
 
     def go_to(self, position):
-        position = max(0, min(position, len(self.history)))
+        position = max(0, min(position, self.last))
         if position == self.position:
             return
 
         self.clear_highlight()
 
-        while self.position < position:
+        if self.position == self.last:
+            self.position = self.fill_steps
+
+        while self.position < min(position, self.fill_steps):
             i, j, value, _, _ = self.history[self.position]
             self.update_cell(
                 (i, j),
@@ -181,6 +210,9 @@ class AlgWindow:
                 color=self.color_for((i, j)),
             )
             self.position += 1
+
+        if position == self.last:
+            self.position = self.last
 
         while self.position > position:
             self.position -= 1
@@ -206,8 +238,8 @@ class AlgWindow:
     def update_status(self):
         if self.position == 0:
             text = "Press ▶ to begin"
-        elif self.position == len(self.history):
-            text = f"{self.format_formula()}   |   {self.format_result()}"
+        elif self.position == self.last:
+            text = self.format_result()
         else:
             text = self.format_formula()
 
@@ -236,7 +268,7 @@ class AlgWindow:
             self.stop()
             return
 
-        if self.position == len(self.history):
+        if self.position == self.last:
             self.go_to(0)
 
         self.play_step()
@@ -245,7 +277,7 @@ class AlgWindow:
         self.after_id = None
         self.go_to(self.position + 1)
 
-        if self.position < len(self.history):
+        if self.position < self.last:
             self.after_id = self.window.after(PLAY_DELAY, self.play_step)
 
     def stop(self):
